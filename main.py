@@ -27,15 +27,17 @@ SOURCES = {
     '@jgitih': [2]
 }
 
-# Aapke 7 Target Groups
+# Aapke 9 Target Groups
 TARGET_GROUPS = [
-    '@instaAccountbuying',
+    '@cryptoworldgemsgroup',
     '@igcustomers',
     '@gmailbuyandsellzeus',
     '@page_marketplace_IG',
     '@USA_Buying_Selling_Pages_Market',
     '@Sell_Buy_accountGroups',
     '@GroupOfSellersandBuyers'
+    '@Sell_Buy_accountGroups'
+    '@infinityonline88'
 ]
 
 # Time Settings
