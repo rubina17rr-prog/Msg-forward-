@@ -41,7 +41,7 @@ TARGET_GROUPS = [
 ]
 
 # Time Settings
-INTERVAL_SECONDS = 1860          # 31 Minutes ka wait har round ke baad
+INTERVAL_SECONDS = 3600          # 60 Minutes ka wait har round ke baad
 DELAY_BETWEEN_GROUPS = (30, 40)  # Har group ke beech 30 se 40 sec ka gap
 
 DROP_AUTHOR_TAG = False
