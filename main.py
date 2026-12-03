@@ -13,13 +13,17 @@ except ImportError:
     FLASK_INSTALLED = False
 
 # ================= CONFIGURATION =================
-# Behtar hai ki inhe environment variables mein set karein
-API_ID = int(os.environ.get("API_ID", "32922341"))
-API_HASH = os.environ.get("API_HASH", "c22e8a72384629d148249a3e501ded82")
-SESSION_STRING = os.environ.get(
-    "SESSION_STRING",
-    "1BVtsOMUBu0zIbRmCKsQk-VJiaWFeBXYZDytrwnI7ts9_W8h945E41_OqdA2zSHmCluxy6A7fSm5VeeBO464RmiIDQkdyrEMQnsYnrg_FPMvmrh4lQV-LLPxndnFk6ZM3hWAgPY5O2hOs3PlYrqqRg_gXyJ6bjTtduXJd_-v1BiC7v6nRMur2hS0y5GA7HmMsCMHihcbSrZ0NTQGAn-W-TiaAkz8GQ-RxxWWMGFfdTlfwnszfaDPrWU4peYYbh4kpjJChHMD_JdPvAZSylx3psd2LThBVSfXPi-4sPmhDmOpG1voePRN9rL1UoMJ1Z7kcaEhv5veeTeellpKNbBrb3eeKMek1-6A="
-)
+# Inhe hamesha environment variables mein set karein
+API_ID_RAW = os.environ.get("API_ID")
+API_HASH = os.environ.get("API_HASH")
+SESSION_STRING = os.environ.get("SESSION_STRING")
+
+if not API_ID_RAW or not API_HASH or not SESSION_STRING:
+    raise ValueError(
+        "Kripya API_ID, API_HASH, aur SESSION_STRING ko environment variables mein set karein."
+    )
+
+API_ID = int(API_ID_RAW)
 
 # Source Channels aur Message IDs
 SOURCES = {
@@ -27,8 +31,9 @@ SOURCES = {
     "@jgitih": [2],
 }
 
-# Updated Target Groups (13 groups)
+# Target Groups (13 purane + 18 naye = 31 total)
 TARGET_GROUPS = [
+    # Purane 13 groups
     "@GroupOfSellersandBuyers",
     "@sellers_buyers_place",
     "@buyingandsellingigandfb",
@@ -42,12 +47,31 @@ TARGET_GROUPS = [
     "@buying_selling_escrow",
     "@Sell_buyG",
     "@infinityonline88",
+    # Naye 18 groups
+    "@earn_moree_money",
+    "@VIPRedBull",
+    "@exchange_pro_share",
+    "@INDIANP2PESCROW",
+    "@Indian_Business_Group",
+    "@BTC_5_BTCM",
+    "@CryptoEarningsG",
+    "@ONLINE_EARNING_APPS02",
+    "@usdtp2pindian",
+    "@linkssharefree2",
+    "@EARNING_MONEY_PAYTM_GOOGLE_PAY",
+    "@Upworkk",
+    "@youtubesub4sub90",
+    "@bitcoin_england",
+    "@only_traff",
+    "@smmpanelsuppliers",
+    "@insta1reklama",
+    "@instagram_advencement",
 ]
 
 # Time Settings
-CYCLE_SECONDS = 50 * 60          # Har 50 minutes (3000s) mein round start hoga
-DELAY_BETWEEN_GROUPS = (35, 50)  # Har group ke beech random gap (seconds)
-
+# 31 groups x 2 sources = 62 forwards per round; 90 min cycle account safety ke liye behtar hai
+CYCLE_SECONDS = 90 * 60           # Har 90 minutes mein naya round
+DELAY_BETWEEN_GROUPS = (45, 75)   # Har target ke beech random gap (seconds)
 DROP_AUTHOR_TAG = False
 # =================================================
 
@@ -60,7 +84,7 @@ def keep_alive():
 
     @app.route("/")
     def home():
-        return "✅ TG SHOP Multi-Channel Auto Forwarder is Running 24/7!"
+        return "✅ Multi-Channel Auto Forwarder is Running!"
 
     def run_flask():
         port = int(os.environ.get("PORT", 8080))
@@ -74,6 +98,13 @@ def keep_alive():
 client = TelegramClient(StringSession(SESSION_STRING), API_ID, API_HASH)
 
 
+async def ensure_connected():
+    if not client.is_connected():
+        await client.connect()
+    if not await client.is_user_authorized():
+        raise RuntimeError("Session authorized nahi hai. Nayi SESSION_STRING banayein.")
+
+
 async def start_forwarding():
     await client.start()
     print("✅ Userbot successfully login ho gaya hai!")
@@ -81,14 +112,15 @@ async def start_forwarding():
     round_count = 1
     while True:
         round_start = time.monotonic()
-        print(f"\n🔄 --- Forwarding Round {round_count} Shuru ---")
+        print(f"\n🔄 --- Forwarding Round {round_count} Shuru (Total targets: {len(TARGET_GROUPS)}) ---")
 
         for source_channel, msg_ids in SOURCES.items():
             for msg_id in msg_ids:
-                print(f"\n📨 Channel [{source_channel}] ka Message ID [{msg_id}] bhej rahe hain...")
+                print(f"\n📨 Source [{source_channel}] | Message ID [{msg_id}]")
 
                 for group in TARGET_GROUPS:
                     try:
+                        await ensure_connected()
                         await client.forward_messages(
                             entity=group,
                             messages=msg_id,
@@ -97,18 +129,29 @@ async def start_forwarding():
                         )
                         print(f"  ✔️ Sent to {group}")
 
-                        sleep_time = random.randint(*DELAY_BETWEEN_GROUPS)
-                        await asyncio.sleep(sleep_time)
+                        delay = random.randint(*DELAY_BETWEEN_GROUPS)
+                        await asyncio.sleep(delay)
 
                     except errors.FloodWaitError as e:
-                        print(f"  ⚠️ FloodWait: {e.seconds} seconds rukna padega...")
-                        await asyncio.sleep(e.seconds + 5)
+                        wait_time = e.seconds + 10
+                        print(f"  ⚠️ FloodWait in {group}: {wait_time}s rukna padega...")
+                        await asyncio.sleep(wait_time)
+
                     except errors.SlowModeWaitError as e:
-                        print(f"  ⏳ SlowMode in {group}: {e.seconds}s baad hi bhej sakte hain (Skipping)...")
+                        print(f"  ⏳ SlowMode in {group}: {e.seconds}s baaki hain (Skip)...")
+                        await asyncio.sleep(random.randint(5, 10))
+
                     except errors.ChatWriteForbiddenError:
-                        print(f"  ❌ Error: {group} mein message bhejne ki permission nahi hai.")
+                        print(f"  ❌ {group} mein likhne/bhejne ki permission nahi hai (Skip).")
+                        await asyncio.sleep(random.randint(3, 6))
+
+                    except errors.ChannelPrivateError:
+                        print(f"  🔒 {group} private ya inaccessible hai (Skip).")
+                        await asyncio.sleep(random.randint(3, 6))
+
                     except Exception as e:
-                        print(f"  ❌ Error in {group}: {e}")
+                        print(f"  ❌ Error in {group}: {type(e).__name__}: {e}")
+                        await asyncio.sleep(random.randint(5, 10))
 
         elapsed = time.monotonic() - round_start
         remaining = max(0.0, CYCLE_SECONDS - elapsed)
