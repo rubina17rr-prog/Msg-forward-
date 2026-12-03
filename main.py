@@ -13,17 +13,13 @@ except ImportError:
     FLASK_INSTALLED = False
 
 # ================= CONFIGURATION =================
-# Inhe hamesha environment variables mein set karein
-API_ID_RAW = os.environ.get("API_ID")
-API_HASH = os.environ.get("API_HASH")
-SESSION_STRING = os.environ.get("SESSION_STRING")
-
-if not API_ID_RAW or not API_HASH or not SESSION_STRING:
-    raise ValueError(
-        "Kripya API_ID, API_HASH, aur SESSION_STRING ko environment variables mein set karein."
-    )
-
-API_ID = int(API_ID_RAW)
+# Environment variable set ho to uska use hoga, warna niche di gayi value use hogi
+API_ID = int(os.environ.get("API_ID", "32922341"))
+API_HASH = os.environ.get("API_HASH", "c22e8a72384629d148249a3e501ded82")
+SESSION_STRING = os.environ.get(
+    "SESSION_STRING",
+    "1BVtsOHQBuxSrdK_csAcOZtb8yhl0RrrnHHCo4Z73uvxgNyEV7kFg7LjW9XxuXIbfOJYgHZe8_jAm5-fFZv01dx59JENNB5a0fEBH2ZvORGcYsgfrCRVX_A3NIZAfVzH33TWRMPMIWEaZJOjcySYJLOLy9fqd7BUYts28gTh-V5JtQrq_6GxCdUsszbFDmmkZ9PULrGOzMEzeHgYf_PrjQXgXgy92-rgCJ1hzwiQYxyn0HAviHkkw86h_qOEAldRRUy-7dqs5U_XxJosY5-V3YU4Ybfg9BcOV5m5ykgAhJtykjCC_lYhm0Wn-qNMFnUiYa2fzwD_lRLqGF4u-cdpRVXhC9vDaJAU=",
+)
 
 # Source Channels aur Message IDs
 SOURCES = {
@@ -69,7 +65,6 @@ TARGET_GROUPS = [
 ]
 
 # Time Settings
-# 31 groups x 2 sources = 62 forwards per round; 90 min cycle account safety ke liye behtar hai
 CYCLE_SECONDS = 90 * 60           # Har 90 minutes mein naya round
 DELAY_BETWEEN_GROUPS = (45, 75)   # Har target ke beech random gap (seconds)
 DROP_AUTHOR_TAG = False
