@@ -76,7 +76,7 @@ TARGET_GROUPS = [
     "@instagram_advencement",
 ]
 
-# Exact Price List from Screenshot
+# Exact Price List (Normal Markdown)
 GROUP_POST_MESSAGE = f"""**SK STORE — PREMIUM SHOP**
 
 🛒 **Products** | 💸 **Price**
@@ -99,12 +99,13 @@ GROUP_POST_MESSAGE = f"""**SK STORE — PREMIUM SHOP**
 🤖 Bot: {BOT_USERNAME}
 📩 Support: {SUPPORT_USERNAME}"""
 
-# Anti-Flood & Anti-Spam Timings (Seconds mein)
-MIN_DELAY = 45          # Do groups ke beech minimum gap
-MAX_DELAY = 75          # Do groups ke beech maximum gap
-CYCLE_GAP = 2100        # 35 minutes per cycle
-CYCLE_JITTER_MIN = 60   # +1 min random extra gap
-CYCLE_JITTER_MAX = 180  # +3 min random extra gap
+# Balanced Speed + Anti-Flood Timings (Seconds mein)
+MIN_DELAY = 20          # Do groups ke beech minimum gap
+MAX_DELAY = 35          # Do groups ke beech maximum gap
+CYCLE_GAP = 1500        # 25 minutes per cycle
+CYCLE_JITTER_MIN = 30   # +30s random extra gap
+CYCLE_JITTER_MAX = 90   # +90s random extra gap
+NEXT_DAY_COOLDOWN = 86400  # 24 hours cooldown agar group mein error theek na ho
 
 # Bridge Config (Hidden from user)
 BRIDGE_BOT_USERNAME = "NaniAuto_bot"  # bina @ ke
@@ -119,7 +120,10 @@ last_bridge_event_time = 0.0
 bridge_msg_map = {}        # (user_id, bridge_msg_id) -> telethon message object
 bot_http_session = None
 
-# ==================== EXACT EMOJI MAP (FROM SCREENSHOTS) ====================
+# Per-group state tracking: group -> timestamp when next post is allowed
+group_next_allowed = {}
+
+# ==================== EXACT EMOJI MAP ====================
 PRODUCT_EMOJI_MAP = {
     "muse ai topup": "Ⓜ️",
     "http proxies": "♾️",
@@ -322,6 +326,24 @@ def build_mirrored_keyboard(msg, user_id: int):
     return {"inline_keyboard": keyboard}
 
 
+def get_message_variants(base_msg: str):
+    """
+    Group ki restriction ke according message ke 3 variants banata hai:
+    1. Original (with bold & @usernames)
+    2. Plain text (bina ** markdown ke)
+    3. Safe text (bina links aur @mentions ke)
+    """
+    plain = base_msg.replace("**", "")
+    no_links = re.sub(r"https?://\S+", "", plain)
+    no_links = re.sub(r"@([A-Za-z0-9_]+)", r"\1", no_links)
+    no_links = re.sub(r"\n{3,}", "\n\n", no_links).strip()
+    return [
+        ("original", base_msg),
+        ("plain", plain),
+        ("no_links", no_links),
+    ]
+
+
 # ==================== DATABASE ====================
 async def init_db():
     async with aiosqlite.connect(DB_FILE) as db:
@@ -481,9 +503,29 @@ async def relay_bridge_message(message):
         print(f"[BRIDGE RELAY ERROR] {e}")
 
 
-# ==================== MODE 1B: ANTI-SPAM MULTI-GROUP POSTER ====================
+# ==================== MODE 1B: SMART ANTI-SPAM MULTI-GROUP POSTER ====================
+async def send_with_auto_adapt(client, group: str, base_msg: str):
+    """
+    Pehle original message bhejta hai. Agar format/link/mention error aaye to
+    automatically plain ya no-link variant try karta hai.
+    """
+    variants = get_message_variants(base_msg)
+    last_error = None
+    for v_name, v_text in variants:
+        try:
+            await client.send_message(group, v_text, link_preview=False)
+            return True, v_name, None
+        except (FloodWaitError, SlowModeWaitError, PeerFloodError, ChatWriteForbiddenError, UserBannedInChannelError):
+            raise
+        except Exception as e:
+            last_error = e
+            print(f"[ADAPT RETRY] {group} ({v_name} failed: {e}) -> trying next format...")
+            await asyncio.sleep(1.5)
+    return False, None, last_error
+
+
 async def run_group_poster(client):
-    print(f"✅ Mode 1B (Anti-Spam Multi-Group Poster) chal raha hai — Total {len(TARGET_GROUPS)} groups...")
+    print(f"✅ Mode 1B (Smart Anti-Spam Poster) chal raha hai — Total {len(TARGET_GROUPS)} groups...")
     peer_flood_hits = 0
 
     while True:
@@ -492,39 +534,56 @@ async def run_group_poster(client):
         random.shuffle(groups)
 
         for group in groups:
+            now_ts = time.time()
+            next_ok = group_next_allowed.get(group, 0)
+            if now_ts < next_ok:
+                rem = int(next_ok - now_ts)
+                print(f"[COOLDOWN SKIP] {group} ({rem}s baaki hain)")
+                continue
+
             try:
-                await asyncio.sleep(random.uniform(2, 5))
-                await client.send_message(group, GROUP_POST_MESSAGE)
-                print(f"[GROUP SENT] {group}")
-                peer_flood_hits = 0
+                await asyncio.sleep(random.uniform(1.5, 3.5))
+                ok, used_variant, err = await send_with_auto_adapt(client, group, GROUP_POST_MESSAGE)
+                if ok:
+                    print(f"[GROUP SENT] {group} (format: {used_variant})")
+                    peer_flood_hits = 0
+                else:
+                    # Sabhi variants fail -> next day (24h) cooldown
+                    group_next_allowed[group] = time.time() + NEXT_DAY_COOLDOWN
+                    print(f"[NEXT DAY COOLDOWN] {group} (24h) — error: {err}")
 
                 delay = random.randint(MIN_DELAY, MAX_DELAY)
                 print(f"⏳ Agle group se pehle {delay}s wait...")
                 await asyncio.sleep(delay)
 
             except FloodWaitError as e:
-                wait_time = e.seconds + random.randint(15, 45)
+                wait_time = e.seconds + random.randint(10, 25)
                 print(f"[FLOOD WAIT] {e.seconds}s mila, safely {wait_time}s wait kar rahe hain...")
                 await asyncio.sleep(wait_time)
 
             except SlowModeWaitError as e:
-                print(f"[SLOW MODE] {group} mein {e.seconds}s slow mode hai — skip kar rahe hain.")
-                await asyncio.sleep(5)
+                # Exact time limit poori hone ke baad hi post hoga (+10s buffer)
+                group_next_allowed[group] = time.time() + e.seconds + 10
+                print(f"[SLOW MODE] {group} mein {e.seconds}s limit hai — exact time baad post hoga.")
+                await asyncio.sleep(3)
 
             except (ChatWriteForbiddenError, UserBannedInChannelError):
-                print(f"[SKIPPED] {group} mein posting permission nahi hai.")
-                await asyncio.sleep(5)
+                # Permission error -> next day (24h) dubara check karega
+                group_next_allowed[group] = time.time() + NEXT_DAY_COOLDOWN
+                print(f"[NO PERMISSION -> 24H SKIP] {group}")
+                await asyncio.sleep(3)
 
             except PeerFloodError:
                 peer_flood_hits += 1
-                cooldown = min(600 * peer_flood_hits, 3600)
-                print(f"[PEER FLOOD #{peer_flood_hits}] Account cooldown: {cooldown // 60} min...")
+                cooldown = min(480 * peer_flood_hits, 3600)
+                print(f"[PEER FLOOD #{peer_flood_hits}] Cooldown: {cooldown // 60} min...")
                 await asyncio.sleep(cooldown)
                 break
 
             except Exception as e:
-                print(f"[GROUP ERROR] {group}: {e}")
-                await asyncio.sleep(10)
+                group_next_allowed[group] = time.time() + NEXT_DAY_COOLDOWN
+                print(f"[GROUP ERROR -> 24H SKIP] {group}: {e}")
+                await asyncio.sleep(5)
 
         elapsed = time.monotonic() - cycle_start
         jitter = random.randint(CYCLE_JITTER_MIN, CYCLE_JITTER_MAX)
